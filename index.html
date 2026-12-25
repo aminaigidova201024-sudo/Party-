@@ -53,12 +53,12 @@ html,body{margin:0;overflow:hidden;background:#000;font-family:monospace;touch-a
 <div id="joyBase"><div id="joyKnob"></div></div>
 <div id="btnTake">ВЗЯТЬ</div>
 <div id="end"><h1>ИГРА ПРОЙДЕНА</h1><p id="endText">Ты выбрался. Но смех всё ещё слышен...</p><p style="font-size:14px;opacity:.6">Обнови страницу, чтобы начать заново</p></div>
-<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const errEl=document.getElementById('err');
 function showErr(m){errEl.style.display='block';errEl.textContent+=m+"\n";}
 window.onerror=(m,s,l,c,e)=>{showErr("ERR: "+m+" @"+l+":"+c);};
-if(typeof THREE==='undefined'){showErr("three.js не загрузился");}else{
+if(typeof THREE==='undefined'){showErr("three.js не загрузился — нет связи с cdnjs");}else{
 try{
 // ===== ЗВУК =====
 let audioCtx=null;
@@ -206,13 +206,9 @@ const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
 renderer.setSize(innerWidth,innerHeight);
 document.body.appendChild(renderer.domElement);
-scene.add(new THREE.AmbientLight(0x3a2810,0.4));
+const ambient=new THREE.AmbientLight(0x3a2810,0.4);scene.add(ambient);
 const lamp=new THREE.PointLight(0xff9944,1.8,14);lamp.position.set(0,3.3,0);scene.add(lamp);
-// солнце для холмов
-const sun=new THREE.DirectionalLight(0xfff2cc,1.6);
-sun.position.set(15,25,10);
-sun.visible=false;
-scene.add(sun);
+const sun=new THREE.DirectionalLight(0xfff2cc,1.6);sun.position.set(15,25,10);sun.visible=false;scene.add(sun);
 const room1=new THREE.Group();scene.add(room1);
 const room2=new THREE.Group();room2.visible=false;scene.add(room2);
 const room3=new THREE.Group();room3.visible=false;scene.add(room3);
@@ -434,20 +430,16 @@ const doorFake2=makeDoor(1*CW,4*CW,'fake',0x555555);
 const doorFake3=makeDoor(5*CW,4*CW,'fake',0x555555);
 addGraffiti(room3,"КРАСНАЯ = ХОЛМЫ",1*CW,2.4,0.6*CW+0.9,0,'#ff4444');
 addGraffiti(room3,"ЗЕЛЁНАЯ = ВЫХОД",5*CW,2.4,6*CW-1.2,Math.PI,'#44ff88');
-// === ХОЛМЫ (детализированная солнечная долина) ===
+// === ХОЛМЫ ===
 const hillMat=new THREE.MeshStandardMaterial({map:makeHillTex(),roughness:0.95});
-const grassMat=new THREE.MeshStandardMaterial({color:0x5ea035,roughness:1});
-// трава
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(120,120),hillMat);
-ground.rotation.x=-Math.PI/2;ground.position.y=-0.1;ground.receiveShadow=true;hillsGroup.add(ground);
-// холмы
+ground.rotation.x=-Math.PI/2;ground.position.y=-0.1;hillsGroup.add(ground);
 for(let i=0;i<14;i++){
   const hill=new THREE.Mesh(new THREE.SphereGeometry(4+Math.random()*4,16,16),hillMat);
   hill.scale.y=0.35;
   hill.position.set((Math.random()-0.5)*70,-1+Math.random()*0.5,(Math.random()-0.5)*70);
   hillsGroup.add(hill);
 }
-// ТРАВИНКИ — много мелких зелёных конусов
 const bladeGeo=new THREE.ConeGeometry(0.06,0.45,3);
 const bladeMat=new THREE.MeshStandardMaterial({color:0x6bc040,roughness:1});
 const grassGroup=new THREE.Group();
@@ -459,7 +451,6 @@ for(let i=0;i<250;i++){
   grassGroup.add(b);
 }
 hillsGroup.add(grassGroup);
-// цветы — маленькие жёлтые/розовые/белые шарики
 const flowerCols=[0xffdd33,0xff66aa,0xffffff,0xaa66ff];
 const flowerGroup=new THREE.Group();
 for(let i=0;i<60;i++){
@@ -468,7 +459,6 @@ for(let i=0;i<60;i++){
   flowerGroup.add(f);
 }
 hillsGroup.add(flowerGroup);
-// деревья
 const trunkMat=new THREE.MeshStandardMaterial({color:0x6a4422,roughness:1});
 const leafMat=new THREE.MeshStandardMaterial({color:0x2f8a30,roughness:0.9});
 for(let i=0;i<10;i++){
@@ -482,12 +472,10 @@ for(let i=0;i<10;i++){
   tree.position.set((Math.random()-0.5)*46,0,(Math.random()-0.5)*46);
   hillsGroup.add(tree);
 }
-// камешки
 for(let i=0;i<30;i++){
   const r=new THREE.Mesh(new THREE.SphereGeometry(0.15+Math.random()*0.15,6,6),new THREE.MeshStandardMaterial({color:0x8a8a7a,roughness:1}));
   r.scale.y=0.5;r.position.set((Math.random()-0.5)*40,0.05,(Math.random()-0.5)*40);hillsGroup.add(r);
 }
-// заборчики
 const fenceMat=new THREE.MeshStandardMaterial({color:0xb8a070,roughness:0.9});
 for(let i=0;i<8;i++){
   const fence=new THREE.Group();
@@ -502,7 +490,6 @@ for(let i=0;i<8;i++){
   fence.rotation.y=Math.random()*Math.PI;
   hillsGroup.add(fence);
 }
-// домики (детальнее: трубы, двери, окна)
 const houseWallMat=new THREE.MeshStandardMaterial({color:0xf0e0b8,roughness:0.9});
 const roofMat=new THREE.MeshStandardMaterial({color:0xa0402a,roughness:0.8});
 const chimneyMat=new THREE.MeshStandardMaterial({color:0x6a5040,roughness:0.9});
@@ -511,10 +498,8 @@ for(let i=0;i<8;i++){
   box(3.4,2.6,3.4,0,1.3,0,houseWallMat,h);
   const roof=new THREE.Mesh(new THREE.ConeGeometry(2.9,1.6,4),roofMat);
   roof.position.y=3.4;roof.rotation.y=Math.PI/4;h.add(roof);
-  // труба
   const chimney=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.9,0.4),chimneyMat);
   chimney.position.set(0.9,4.1,-0.5);h.add(chimney);
-  // окна
   for(const sx of[-0.8,0.8]){
     const win=new THREE.Mesh(new THREE.PlaneGeometry(0.6,0.7),new THREE.MeshBasicMaterial({color:0x000000}));
     win.position.set(sx,1.7,1.71);h.add(win);
@@ -529,7 +514,6 @@ for(let i=0;i<8;i++){
   h.rotation.y=Math.random()*Math.PI*2;
   hillsGroup.add(h);
 }
-// облака
 const cloudMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.9});
 for(let i=0;i<8;i++){
   const cloud=new THREE.Group();
@@ -540,7 +524,6 @@ for(let i=0;i<8;i++){
   cloud.position.set((Math.random()-0.5)*60,12+Math.random()*4,(Math.random()-0.5)*60);
   hillsGroup.add(cloud);
 }
-// дверь возврата
 const backDoorGroup=new THREE.Group();
 const backFrame=new THREE.Mesh(new THREE.BoxGeometry(1.8,2.8,0.3),new THREE.MeshStandardMaterial({color:0x222222}));
 backFrame.position.y=1.4;backDoorGroup.add(backFrame);
