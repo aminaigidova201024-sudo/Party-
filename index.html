@@ -7,20 +7,25 @@
 <style>
   html,body{margin:0;overflow:hidden;background:#000;font-family:monospace;touch-action:none;user-select:none;}
   #ui{position:fixed;top:16px;left:16px;color:#ffcc88;font-size:18px;text-shadow:0 0 10px #ff8800;z-index:10;pointer-events:none;}
-  #msg{position:fixed;bottom:140px;left:0;width:100%;text-align:center;color:#ff5555;font-size:22px;text-shadow:0 0 15px #ff0000;z-index:10;opacity:0;transition:opacity .3s;pointer-events:none;padding:0 20px;}
+  #msg{position:fixed;bottom:140px;left:0;width:100%;text-align:center;color:#ff5555;font-size:22px;text-shadow:0 0 15px #ff0000;z-index:10;opacity:0;transition:opacity .4s;pointer-events:none;padding:0 20px;}
+  #whisper{position:fixed;top:50%;left:0;width:100%;text-align:center;color:#aa0000;font-size:30px;text-shadow:0 0 20px #ff0000;z-index:9;opacity:0;transition:opacity 1s;pointer-events:none;letter-spacing:4px;}
   #start{position:fixed;inset:0;background:#000;color:#ffcc88;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;cursor:pointer;font-size:20px;text-align:center;padding:20px;}
   #start h1{font-size:42px;color:#ff3355;text-shadow:0 0 30px #ff0033;margin-bottom:10px;animation:flick 2s infinite;}
-  @keyframes flick{0%,100%{opacity:1}50%{opacity:.4}}
-  #flash{position:fixed;inset:0;background:#fff;opacity:0;z-index:50;pointer-events:none;transition:opacity .1s;}
+  @keyframes flick{0%,100%{opacity:1}50%{opacity:.3}}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;z-index:50;pointer-events:none;transition:opacity .08s;}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:5;
+    background:radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.9) 100%);}
   #err{position:fixed;top:0;left:0;right:0;background:#300;color:#f88;font-size:12px;padding:6px;z-index:999;display:none;white-space:pre-wrap;}
-  #btnTake{position:fixed;right:24px;bottom:120px;width:90px;height:90px;border-radius:50%;background:rgba(255,80,80,0.35);border:2px solid #ff5555;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;z-index:20;font-family:monospace;}
-  #joyBase{position:fixed;left:30px;bottom:30px;width:130px;height:130px;border-radius:50%;background:rgba(255,200,120,0.12);border:2px solid rgba(255,200,120,0.4);z-index:20;display:none;}
-  #joyKnob{position:absolute;left:35px;top:35px;width:60px;height:60px;border-radius:50%;background:rgba(255,200,120,0.5);pointer-events:none;}
+  #btnTake{position:fixed;right:24px;bottom:120px;width:90px;height:90px;border-radius:50%;background:rgba(255,30,30,0.3);border:2px solid #ff2222;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;z-index:20;font-family:monospace;text-shadow:0 0 8px #f00;}
+  #joyBase{position:fixed;left:30px;bottom:30px;width:130px;height:130px;border-radius:50%;background:rgba(255,200,120,0.08);border:2px solid rgba(255,80,80,0.4);z-index:20;display:none;}
+  #joyKnob{position:absolute;left:35px;top:35px;width:60px;height:60px;border-radius:50%;background:rgba(255,60,60,0.5);pointer-events:none;box-shadow:0 0 20px #f00;}
 </style>
 </head>
 <body>
+<div id="vignette"></div>
 <div id="ui">Найдено: 0 / 5</div>
 <div id="msg"></div>
+<div id="whisper"></div>
 <div id="flash"></div>
 <div id="err"></div>
 <div id="start">
@@ -40,85 +45,281 @@ if(typeof THREE === 'undefined'){
   showErr("three.js не загрузился — проверь интернет.");
 } else {
 try {
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x2a1a08, 0.09);
-  scene.background = new THREE.Color(0x0a0806);
+  // ================= AUDIO (процедурный эмбиент + скример) =================
+  let audioCtx = null;
+  let ambientGain = null;
+  function initAudio(){
+    if(audioCtx) return;
+    try{
+      audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+      ambientGain = audioCtx.createGain();
+      ambientGain.gain.value = 0.12;
+      ambientGain.connect(audioCtx.destination);
+      // Гул на фоне: низкая пила + лёгкая вибрация
+      const drone = audioCtx.createOscillator();
+      drone.type = 'sawtooth'; drone.frequency.value = 45;
+      const droneGain = audioCtx.createGain(); droneGain.gain.value = 0.5;
+      const lfo = audioCtx.createOscillator(); lfo.frequency.value = 0.3;
+      const lfoGain = audioCtx.createGain(); lfoGain.gain.value = 0.25;
+      lfo.connect(lfoGain); lfoGain.connect(droneGain.gain);
+      drone.connect(droneGain); droneGain.connect(ambientGain);
+      drone.start(); lfo.start();
+      // Второй тон — «стонущая» нота
+      const osc2 = audioCtx.createOscillator();
+      osc2.type = 'sine'; osc2.frequency.value = 110;
+      const g2 = audioCtx.createGain(); g2.gain.value = 0.08;
+      osc2.connect(g2); g2.connect(ambientGain);
+      osc2.start();
+    }catch(e){}
+  }
+  function playScareSound(){
+    if(!audioCtx) return;
+    const now = audioCtx.currentTime;
+    // Резкий скрежет
+    const osc = audioCtx.createOscillator(); osc.type='sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(1200, now+0.35);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.4, now);
+    g.gain.exponentialRampToValueAtTime(0.01, now+0.9);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now+0.9);
+    // Низкий удар
+    const bass = audioCtx.createOscillator(); bass.type='sine';
+    bass.frequency.setValueAtTime(70, now);
+    bass.frequency.exponentialRampToValueAtTime(30, now+0.4);
+    const bg = audioCtx.createGain();
+    bg.gain.setValueAtTime(0.5, now);
+    bg.gain.exponentialRampToValueAtTime(0.01, now+0.5);
+    bass.connect(bg); bg.connect(audioCtx.destination);
+    bass.start(now); bass.stop(now+0.5);
+  }
+  function playPickupSound(){
+    if(!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(); osc.type='triangle';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(330, now+0.15);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.25, now);
+    g.gain.exponentialRampToValueAtTime(0.01, now+0.2);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now+0.2);
+  }
 
-  const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 100);
+  // ================= SCENE =================
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0a0604, 0.12);
+  scene.background = new THREE.Color(0x050302);
+
+  const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 100);
   const renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
   document.body.appendChild(renderer.domElement);
 
-  const ambient = new THREE.AmbientLight(0x5a3a18, 0.7);
+  const ambient = new THREE.AmbientLight(0x3a2810, 0.35);
   scene.add(ambient);
-  const lamp = new THREE.PointLight(0xffaa55, 3, 14);
-  lamp.position.set(0, 3.5, 0);
+  const lamp = new THREE.PointLight(0xff9944, 1.8, 11);
+  lamp.position.set(0, 3.3, 0);
   lamp.castShadow = true;
+  lamp.shadow.mapSize.width = 1024;
+  lamp.shadow.mapSize.height = 1024;
   scene.add(lamp);
 
-  const wallMat = new THREE.MeshStandardMaterial({color:0x6a5a32, roughness:0.95});
-  const floorMat = new THREE.MeshStandardMaterial({color:0x2a2218, roughness:1});
+  const wallMat = new THREE.MeshStandardMaterial({color:0x4a3d22, roughness:1});
+  const floorMat = new THREE.MeshStandardMaterial({color:0x1a1410, roughness:1});
+  const ceilMat = new THREE.MeshStandardMaterial({color:0x15100a, roughness:1});
   function box(w,h,d,x,y,z,mat){
     const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
-    m.position.set(x,y,z); m.receiveShadow = true; scene.add(m); return m;
+    m.position.set(x,y,z); m.receiveShadow = true; m.castShadow = true; scene.add(m); return m;
   }
   box(12,0.2,12, 0,-0.1,0, floorMat);
-  box(12,0.2,12, 0,4.1,0, wallMat);
+  box(12,0.2,12, 0,4.1,0, ceilMat);
   box(12,4,0.2, 0,2,-6, wallMat);
   box(12,4,0.2, 0,2,6, wallMat);
   box(0.2,4,12, 6,2,0, wallMat);
   box(0.2,4,12, -6,2,0, wallMat);
 
-  // Гирлянды
-  const colors = [0xff3355, 0x33ff88, 0x3366ff, 0xffee33, 0xff33ee];
-  for(let i=0;i<40;i++){
-    const c = colors[i%5];
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8),
-      new THREE.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:0.9}));
-    m.position.set(-5 + (i%10)*1.1, 3.7 + (i%3)*0.1, -5 + Math.floor(i/10)*3);
-    scene.add(m);
+  // ===== ГИРЛЯНДА: провод + настоящие лампочки =====
+  const wireMat = new THREE.LineBasicMaterial({color:0x111111});
+  const wirePts = [];
+  for(let i=0;i<=40;i++){
+    const t = i/40;
+    const x = -5.5 + t*11;
+    const y = 3.7 - Math.sin(t*Math.PI)*0.5;
+    const z = -5.2 + Math.sin(t*Math.PI*2)*0.4;
+    wirePts.push(new THREE.Vector3(x,y,z));
+  }
+  const wireGeo = new THREE.BufferGeometry().setFromPoints(wirePts);
+  scene.add(new THREE.Line(wireGeo, wireMat));
+
+  const bulbColors = [0xffaa33, 0xff3355, 0x33ff88, 0x3366ff, 0xff33ee];
+  const bulbs = [];
+  for(let i=0;i<=40;i++){
+    const p = wirePts[i];
+    const c = bulbColors[i%5];
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8),
+      new THREE.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:1.2}));
+    bulb.position.copy(p); bulb.position.y -= 0.08;
+    // маленький патрон
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.1,6),
+      new THREE.MeshStandardMaterial({color:0x222222}));
+    cap.position.copy(p);
+    scene.add(cap); scene.add(bulb);
+    bulbs.push(bulb);
   }
 
-  // Воздушные шары с рожицами (декор)
-  for(let i=0;i<6;i++){
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 12),
-      new THREE.MeshStandardMaterial({color:colors[i%5], roughness:0.4}));
-    b.position.set(-4 + i*1.6, 2.8 + (i%2)*0.5, -5.5 + (i%3)*2);
+  // ===== ПРАЗДНИЧНЫЙ СТОЛ =====
+  const table = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.15, 1.2),
+    new THREE.MeshStandardMaterial({color:0x332211, roughness:0.9}));
+  table.position.set(0, 0.9, -4.5); table.castShadow = true; scene.add(table);
+  for(const dx of [-1.05,1.05]) for(const dz of [-0.45,0.45]){
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.9,8),
+      new THREE.MeshStandardMaterial({color:0x221100}));
+    leg.position.set(dx, 0.45, -4.5+dz); scene.add(leg);
+  }
+  // Торт на столе
+  const cake = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.35,0.3,16),
+    new THREE.MeshStandardMaterial({color:0xddaa99, roughness:0.7}));
+  cake.position.set(0, 1.13, -4.5); cake.castShadow = true; scene.add(cake);
+  // Свечки на торте
+  for(let i=0;i<5;i++){
+    const a = i/5*Math.PI*2;
+    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,0.15,6),
+      new THREE.MeshStandardMaterial({color:0xffccaa}));
+    candle.position.set(Math.cos(a)*0.18, 1.38, -4.5+Math.sin(a)*0.18);
+    scene.add(candle);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.035,6,6),
+      new THREE.MeshBasicMaterial({color:0xffaa00}));
+    flame.position.copy(candle.position); flame.position.y += 0.1;
+    scene.add(flame);
+  }
+
+  // ===== ВОЗДУШНЫЕ ШАРЫ С РОЖИЦАМИ (декор) =====
+  function makeBalloon(color, withFace=true){
+    const g = new THREE.Group();
+    const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16),
+      new THREE.MeshStandardMaterial({color, roughness:0.3, emissive:color, emissiveIntensity:0.15}));
+    sphere.scale.y = 1.15; sphere.castShadow = true; g.add(sphere);
+    // узелок и ниточка
+    const knot = new THREE.Mesh(new THREE.ConeGeometry(0.05,0.1,8),
+      new THREE.MeshStandardMaterial({color}));
+    knot.position.y = -0.5; g.add(knot);
+    const string = new THREE.Mesh(new THREE.CylinderGeometry(0.005,0.005,1.2,4),
+      new THREE.MeshBasicMaterial({color:0xaaaaaa}));
+    string.position.y = -1.1; g.add(string);
+    if(withFace){
+      const eyeMat = new THREE.MeshBasicMaterial({color:0x000000});
+      const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8), eyeMat);
+      e1.position.set(-0.13, 0.12, 0.39); g.add(e1);
+      const e2 = e1.clone(); e2.position.set(0.13, 0.12, 0.39); g.add(e2);
+      const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 6, 12, Math.PI), eyeMat);
+      mouth.rotation.z = Math.PI; mouth.position.set(0, -0.08, 0.39); g.add(mouth);
+    }
+    return g;
+  }
+  const decorBalloonColors = [0xcc3344, 0xddcc44, 0x44cc88, 0x4466cc, 0xcc44cc];
+  for(let i=0;i<5;i++){
+    const b = makeBalloon(decorBalloonColors[i]);
+    b.position.set(-4 + i*2, 3.0 + (i%2)*0.3, -5);
+    b.rotation.y = (i-2)*0.3;
     scene.add(b);
   }
 
-  // Главный улыбающийся шарик
-  const balloon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 16),
-    new THREE.MeshStandardMaterial({color:0xff2244, roughness:0.25}));
-  balloon.position.set(3, 2.5, -3); balloon.castShadow = true; scene.add(balloon);
+  // ===== ГЛАВНЫЙ ШАРИК-СЛЕДОПЫТ =====
+  const mainBalloon = makeBalloon(0xcc1122, true);
+  mainBalloon.position.set(3.5, 2.2, -2); scene.add(mainBalloon);
 
-  const face = new THREE.Group();
-  const eyeMat = new THREE.MeshBasicMaterial({color:0x000000});
-  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), eyeMat);
-  e1.position.set(-0.2, 0.18, 0.5); face.add(e1);
-  const e2 = e1.clone(); e2.position.set(0.2, 0.18, 0.5); face.add(e2);
-  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 8, 16, Math.PI), eyeMat);
-  mouth.rotation.z = Math.PI; mouth.position.set(0, -0.12, 0.48); face.add(mouth);
-  balloon.add(face); face.visible = false;
+  // Второе «жуткое» лицо, которое появится при скримере
+  const scaryFace = new THREE.Group();
+  const eyeMat2 = new THREE.MeshBasicMaterial({color:0x000000});
+  const se1 = new THREE.Mesh(new THREE.SphereGeometry(0.12,8,8), eyeMat2);
+  se1.position.set(-0.22, 0.2, 0.48); scaryFace.add(se1);
+  const se2 = se1.clone(); se2.position.set(0.22, 0.2, 0.48); scaryFace.add(se2);
+  const smouth = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.08, 8, 16, Math.PI), eyeMat2);
+  smouth.rotation.z = Math.PI; smouth.position.set(0, -0.15, 0.45); scaryFace.add(smouth);
+  mainBalloon.add(scaryFace); scaryFace.visible = false;
 
-  // Фигура в дверном проёме (скример)
-  const figure = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.8, 0.2),
+  // ===== ТЁМНАЯ ФИГУРА В ДВЕРИ =====
+  const figure = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.0, 0.2),
     new THREE.MeshBasicMaterial({color:0x000000}));
-  figure.position.set(-5.8, 1.0, -5.8); figure.visible = false; scene.add(figure);
+  figure.position.set(-5.7, 1.0, -5.7); figure.visible = false; scene.add(figure);
 
-  // Предметы
-  const itemColors = [0xffee33, 0x33ff88, 0x3366ff, 0xff33ee, 0xff8800];
-  const items = [];
-  const itemPositions = [[-3,0.6,-3],[3,0.6,3],[0,0.6,-4],[-4,0.6,2],[4,0.6,-1]];
-  const itemNames = ["Свеча","Подарок","Маска","Торт","Ключ"];
-  itemPositions.forEach((p,i)=>{
+  // ===== ПРЕДМЕТЫ (узнаваемые формы, не кубы) =====
+  function makeCandle(){
     const g = new THREE.Group();
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.45,0.45,0.45),
-      new THREE.MeshStandardMaterial({color:itemColors[i], emissive:itemColors[i], emissiveIntensity:1.2}));
-    m.castShadow = true; g.add(m);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.08,0.4,10),
+      new THREE.MeshStandardMaterial({color:0xffeecc, emissive:0xffcc88, emissiveIntensity:0.4}));
+    g.add(body);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.06,6,6),
+      new THREE.MeshBasicMaterial({color:0xffaa00}));
+    flame.position.y = 0.25; g.add(flame);
+    return g;
+  }
+  function makeGift(){
+    const g = new THREE.Group();
+    const boxM = new THREE.Mesh(new THREE.BoxGeometry(0.35,0.35,0.35),
+      new THREE.MeshStandardMaterial({color:0xdd2244, roughness:0.6}));
+    g.add(boxM);
+    const ribbon1 = new THREE.Mesh(new THREE.BoxGeometry(0.37,0.08,0.37),
+      new THREE.MeshStandardMaterial({color:0xffee66, emissive:0xffee66, emissiveIntensity:0.6}));
+    ribbon1.position.y = 0.14; g.add(ribbon1);
+    const ribbon2 = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.37,0.37),
+      new THREE.MeshStandardMaterial({color:0xffee66, emissive:0xffee66, emissiveIntensity:0.6}));
+    ribbon2.position.y = 0.14; g.add(ribbon2);
+    const bow = new THREE.Mesh(new THREE.TorusKnotGeometry(0.06,0.02,32,8),
+      new THREE.MeshStandardMaterial({color:0xffee66, emissive:0xffee66, emissiveIntensity:0.6}));
+    bow.position.y = 0.28; g.add(bow);
+    return g;
+  }
+  function makeMask(){
+    const g = new THREE.Group();
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.25,16,16,0,Math.PI*2,0,Math.PI*0.7),
+      new THREE.MeshStandardMaterial({color:0xeeeeee, roughness:0.5}));
+    face.scale.z = 0.4; g.add(face);
+    const eyeM = new THREE.MeshBasicMaterial({color:0x000000});
+    for(const sx of [-0.08,0.08]){
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.04,8,8), eyeM);
+      e.position.set(sx, 0.05, 0.1); g.add(e);
+    }
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.08,0.015,6,12,Math.PI), eyeM);
+    smile.rotation.z = Math.PI; smile.position.set(0,-0.02,0.11); g.add(smile);
+    return g;
+  }
+  function makeCakeSlice(){
+    const g = new THREE.Group();
+    const slice = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.2,12,1,false,0,Math.PI/2),
+      new THREE.MeshStandardMaterial({color:0xddaa99}));
+    g.add(slice);
+    const cream = new THREE.Mesh(new THREE.CylinderGeometry(0.31,0.31,0.05,12,1,false,0,Math.PI/2),
+      new THREE.MeshStandardMaterial({color:0xffeeee, emissive:0xffaaaa, emissiveIntensity:0.4}));
+    cream.position.y = 0.12; g.add(cream);
+    return g;
+  }
+  function makeKey(){
+    const g = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.4,8),
+      new THREE.MeshStandardMaterial({color:0xddcc66, metalness:0.8, roughness:0.3, emissive:0xaa8800, emissiveIntensity:0.5}));
+    shaft.rotation.z = Math.PI/2; g.add(shaft);
+    const head = new THREE.Mesh(new THREE.TorusGeometry(0.09,0.03,8,12),
+      new THREE.MeshStandardMaterial({color:0xddcc66, metalness:0.8, roughness:0.3, emissive:0xaa8800, emissiveIntensity:0.5}));
+    head.position.x = -0.22; g.add(head);
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.12,0.05,0.05),
+      new THREE.MeshStandardMaterial({color:0xddcc66, metalness:0.8, roughness:0.3}));
+    tooth.position.set(0.22,-0.07,0); g.add(tooth);
+    return g;
+  }
+
+  const itemMakers = [makeCandle, makeGift, makeMask, makeCakeSlice, makeKey];
+  const itemNames = ["Свеча","Подарок","Маска","Торт","Ключ"];
+  const itemPositions = [[-3,0.4,-3],[3,0.4,3],[0,0.4,-4],[-4,0.4,2],[4,0.4,-1]];
+  const items = [];
+  itemPositions.forEach((p,i)=>{
+    const g = itemMakers[i]();
     g.position.set(p[0], p[1], p[2]);
     g.userData = {collected:false, name:itemNames[i]};
+    g.traverse(o=>{ if(o.isMesh) o.castShadow = true; });
     scene.add(g); items.push(g);
   });
 
@@ -126,49 +327,33 @@ try {
   player.position.set(0, 1.6, 4); scene.add(player);
   const yaw = {v:0}, pitch = {v:0};
 
-  // Джойстик
+  // ===== УПРАВЛЕНИЕ =====
   let joyVec = {x:0, y:0};
   let joyId = -1;
   const joyBase = document.getElementById('joyBase');
   const joyKnob = document.getElementById('joyKnob');
   let joyCenter = {x:0, y:0};
-
   function joyStart(touch){
     const r = joyBase.getBoundingClientRect();
     joyCenter.x = r.left + r.width/2;
     joyCenter.y = r.top + r.height/2;
-    joyId = touch.identifier;
-    joyMove(touch);
+    joyId = touch.identifier; joyMove(touch);
   }
   function joyMove(touch){
-    const dx = touch.clientX - joyCenter.x;
-    const dy = touch.clientY - joyCenter.y;
-    const max = 55;
-    const len = Math.hypot(dx,dy);
-    const k = len > max ? max/len : 1;
+    const dx = touch.clientX - joyCenter.x, dy = touch.clientY - joyCenter.y;
+    const max = 55, len = Math.hypot(dx,dy), k = len > max ? max/len : 1;
     const kx = dx*k, ky = dy*k;
     joyKnob.style.transform = `translate(${kx}px,${ky}px)`;
     joyVec.x = kx/max; joyVec.y = ky/max;
   }
-  function joyEnd(){
-    joyId = -1; joyVec = {x:0,y:0};
-    joyKnob.style.transform = 'translate(0,0)';
-  }
+  function joyEnd(){ joyId = -1; joyVec = {x:0,y:0}; joyKnob.style.transform = 'translate(0,0)'; }
 
   let lookId = -1, lastLook = {x:0,y:0};
   const canvas = renderer.domElement;
-
   canvas.addEventListener('touchstart', e=>{
     for(const t of e.changedTouches){
-      if(t.clientX < innerWidth/2 && joyId === -1){
-        // Проверяем, попал ли палец в зону джойстика
-        const r = joyBase.getBoundingClientRect();
-        const inJoy = t.clientX >= r.left-20 && t.clientX <= r.right+20 && t.clientY >= r.top-20 && t.clientY <= r.bottom+20;
-        if(inJoy) joyStart(t);
-        else { /* можно тоже двигать джойстик в любом месте слева */ joyStart(t); }
-      } else if(t.clientX >= innerWidth/2 && lookId === -1){
-        lookId = t.identifier; lastLook={x:t.clientX,y:t.clientY};
-      }
+      if(t.clientX < innerWidth/2 && joyId === -1){ joyStart(t); }
+      else if(t.clientX >= innerWidth/2 && lookId === -1){ lookId = t.identifier; lastLook={x:t.clientX,y:t.clientY}; }
     }
   }, {passive:false});
   canvas.addEventListener('touchmove', e=>{
@@ -197,38 +382,50 @@ try {
   addEventListener('keyup', e=>keys[e.code]=false);
 
   document.getElementById('start').addEventListener('click', ()=>{
+    initAudio();
+    if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     document.getElementById('start').style.display='none';
     joyBase.style.display='block';
   });
 
+  // ===== СКРИМЕРЫ =====
   let scared = false;
   const flashEl = document.getElementById('flash');
   const msgEl = document.getElementById('msg');
+  const whisperEl = document.getElementById('whisper');
   function showMsg(t,d=2000){ msgEl.textContent=t; msgEl.style.opacity=1; setTimeout(()=>msgEl.style.opacity=0,d); }
+  function whisper(t){ whisperEl.textContent=t; whisperEl.style.opacity=1; setTimeout(()=>whisperEl.style.opacity=0,2500); }
+
   function scare(){
     if(scared) return; scared=true;
-    flashEl.style.opacity=0.8; setTimeout(()=>flashEl.style.opacity=0,100);
-    balloon.lookAt(player.position);
-    face.visible=true;
-    balloon.scale.set(1.8,1.8,1.8);
-    // шарик резко приближается к игроку
-    const dir = new THREE.Vector3().subVectors(player.position, balloon.position).normalize();
-    balloon.position.add(dir.multiplyScalar(1.5));
+    flashEl.style.opacity=0.9; setTimeout(()=>flashEl.style.opacity=0,120);
+    mainBalloon.lookAt(player.position);
+    scaryFace.visible = true;
+    mainBalloon.scale.set(1.6,1.6,1.6);
+    // резко приближается к игроку
+    const dir = new THREE.Vector3().subVectors(player.position, mainBalloon.position).normalize();
+    mainBalloon.position.add(dir.multiplyScalar(2.0));
     showMsg("ОН УЛЫБАЕТСЯ ТЕБЕ...");
-    // фигура в углу
     figure.visible = true;
-    try{
-      const ac = new (window.AudioContext||window.webkitAudioContext)();
-      const osc = ac.createOscillator(), gain = ac.createGain();
-      osc.type='sawtooth'; osc.frequency.setValueAtTime(220, ac.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(880, ac.currentTime+0.3);
-      gain.gain.setValueAtTime(0.3, ac.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ac.currentTime+0.8);
-      osc.connect(gain); gain.connect(ac.destination); osc.start(); osc.stop(ac.currentTime+0.8);
-    }catch(e){}
-    setTimeout(()=>{ face.visible=false; balloon.scale.set(1,1,1); balloon.position.set(3,2.5,-3); figure.visible=false; scared=false; }, 2500);
+    whisper("Ты не один");
+    playScareSound();
+    setTimeout(()=>{
+      scaryFace.visible = false;
+      mainBalloon.scale.set(1,1,1);
+      mainBalloon.position.set(3.5, 2.2, -2);
+      figure.visible = false;
+      scared = false;
+    }, 2600);
   }
 
+  setInterval(()=>{
+    if(Math.random() < 0.15){
+      const phrases = ["праздник никогда не кончается","ты слышишь смех?","он смотрит","не оборачивайся"];
+      whisper(phrases[Math.floor(Math.random()*phrases.length)]);
+    }
+  }, 8000);
+
+  // ===== ВЗАИМОДЕЙСТВИЕ =====
   let found = 0;
   const ui = document.getElementById('ui');
   function tryInteract(){
@@ -242,26 +439,31 @@ try {
         item.userData.collected = true; item.visible = false; found++;
         ui.textContent = `Найдено: ${found} / 5`;
         showMsg("Ты взял: " + item.userData.name, 1200);
-        if(Math.random() < 0.8 || found === 5) scare();
+        playPickupSound();
+        if(Math.random() < 0.85 || found === 5) scare();
         if(found === 5) setTimeout(()=>showMsg("ТЫ НАШЁЛ ВСЁ. НО ПРАЗДНИК НЕ ЗАКОНЧИЛСЯ.",4000),1500);
         return;
       }
     }
   }
 
-  const speed = 4; let prevTime = performance.now();
+  // ===== АНИМАЦИЯ =====
+  const speed = 3.2; let prevTime = performance.now();
   function animate(){
     requestAnimationFrame(animate);
     const now = performance.now(), dt = (now - prevTime)/1000; prevTime = now;
     const t = now/1000;
-    lamp.intensity = 3 * (0.6 + 0.3*Math.sin(t*13) + 0.2*Math.sin(t*37));
-    // Шарик следит за игроком всегда
-    balloon.lookAt(player.position);
+
+    lamp.intensity = 1.8 * (0.5 + 0.35*Math.sin(t*11) + 0.25*Math.sin(t*29) + 0.15*Math.sin(t*53));
+    bulbs.forEach((b,i)=>{
+      b.material.emissiveIntensity = 0.6 + 0.6*Math.sin(t*4 + i*0.5);
+    });
+
+    mainBalloon.lookAt(player.position);
 
     let mx = 0, mz = 0;
-    if(Math.abs(joyVec.x) > 0.1 || Math.abs(joyVec.y) > 0.1){
-      mx = joyVec.x; mz = joyVec.y;
-    } else {
+    if(Math.abs(joyVec.x) > 0.1 || Math.abs(joyVec.y) > 0.1){ mx = joyVec.x; mz = joyVec.y; }
+    else {
       if(keys['KeyW']) mz -= 1; if(keys['KeyS']) mz += 1;
       if(keys['KeyA']) mx -= 1; if(keys['KeyD']) mx += 1;
     }
@@ -283,7 +485,6 @@ try {
   animate();
   addEventListener('resize', ()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
 } catch(e){ showErr("FATAL: " + e.message + "\n" + e.stack); }
-}
 </script>
 </body>
 </html>
