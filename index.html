@@ -1,0 +1,254 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>DREAM PARTY</title>
+<style>
+  html,body{margin:0;overflow:hidden;background:#000;font-family:monospace;touch-action:none;user-select:none;}
+  #ui{position:fixed;top:16px;left:16px;color:#ffcc88;font-size:18px;text-shadow:0 0 10px #ff8800;z-index:10;pointer-events:none;}
+  #msg{position:fixed;bottom:120px;left:0;width:100%;text-align:center;color:#ff5555;font-size:22px;text-shadow:0 0 15px #ff0000;z-index:10;opacity:0;transition:opacity .3s;pointer-events:none;}
+  #start{position:fixed;inset:0;background:#000;color:#ffcc88;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;cursor:pointer;font-size:20px;text-align:center;padding:20px;}
+  #start h1{font-size:42px;color:#ff3355;text-shadow:0 0 30px #ff0033;margin-bottom:10px;animation:flick 2s infinite;}
+  @keyframes flick{0%,100%{opacity:1}50%{opacity:.4}}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;z-index:50;pointer-events:none;transition:opacity .1s;}
+  #err{position:fixed;top:0;left:0;right:0;background:#300;color:#f88;font-size:12px;padding:6px;z-index:999;display:none;white-space:pre-wrap;}
+  #btnTake{position:fixed;right:24px;bottom:120px;width:90px;height:90px;border-radius:50%;background:rgba(255,80,80,0.35);border:2px solid #ff5555;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;z-index:20;font-family:monospace;}
+  #joyBase{position:fixed;left:30px;bottom:30px;width:130px;height:130px;border-radius:50%;background:rgba(255,200,120,0.12);border:2px solid rgba(255,200,120,0.4);z-index:20;}
+  #joyKnob{position:absolute;left:35px;top:35px;width:60px;height:60px;border-radius:50%;background:rgba(255,200,120,0.5);pointer-events:none;}
+</style>
+</head>
+<body>
+<div id="ui">Найдено: 0 / 5</div>
+<div id="msg"></div>
+<div id="flash"></div>
+<div id="err"></div>
+<div id="start">
+  <h1>DREAM PARTY</h1>
+  <p>Коснись экрана, чтобы войти</p>
+  <p style="font-size:13px;opacity:.5">Слева — джойстик · Справа — свайп камеры · Красная кнопка — взять</p>
+</div>
+<div id="joyBase"><div id="joyKnob"></div></div>
+<div id="btnTake">ВЗЯТЬ</div>
+
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script>
+const errEl = document.getElementById('err');
+function showErr(m){ errEl.style.display='block'; errEl.textContent += m + "\n"; }
+window.onerror = (m,s,l,c,e)=>{ showErr("ERR: " + m + " @" + l + ":" + c); };
+if(typeof THREE === 'undefined'){
+  showErr("three.js не загрузился — проверь интернет или положи three.min.js рядом.");
+} else {
+try {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x1a1208, 0.08);
+  scene.background = new THREE.Color(0x0a0806);
+
+  const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 100);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+
+  const ambient = new THREE.AmbientLight(0x4a3a20, 0.8);
+  scene.add(ambient);
+  const lamp = new THREE.PointLight(0xffaa55, 3, 15);
+  lamp.position.set(0, 3.5, 0);
+  lamp.castShadow = true;
+  scene.add(lamp);
+
+  const wallMat = new THREE.MeshStandardMaterial({color:0x8a7a4a, roughness:0.9});
+  const floorMat = new THREE.MeshStandardMaterial({color:0x3a3226, roughness:0.95});
+  function box(w,h,d,x,y,z,mat){
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+    m.position.set(x,y,z); m.receiveShadow = true; scene.add(m); return m;
+  }
+  box(12,0.2,12, 0,-0.1,0, floorMat);
+  box(12,0.2,12, 0,4.1,0, wallMat);
+  box(12,4,0.2, 0,2,-6, wallMat);
+  box(12,4,0.2, 0,2,6, wallMat);
+  box(0.2,4,12, 6,2,0, wallMat);
+  box(0.2,4,12, -6,2,0, wallMat);
+
+  const colors = [0xff3355, 0x33ff88, 0x3366ff, 0xffee33, 0xff33ee];
+  for(let i=0;i<30;i++){
+    const c = colors[i%5];
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8),
+      new THREE.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:0.8}));
+    m.position.set(-5 + (i%10)*1.1, 3.6, -4 + Math.floor(i/10)*2.5);
+    scene.add(m);
+  }
+
+  const balloon = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16),
+    new THREE.MeshStandardMaterial({color:0xff4466, roughness:0.3}));
+  balloon.position.set(3, 2.5, -3); balloon.castShadow = true; scene.add(balloon);
+
+  const face = new THREE.Group();
+  const eyeMat = new THREE.MeshBasicMaterial({color:0x000000});
+  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8), eyeMat);
+  e1.position.set(-0.18, 0.15, 0.45); face.add(e1);
+  const e2 = e1.clone(); e2.position.set(0.18, 0.15, 0.45); face.add(e2);
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.04, 8, 16, Math.PI), eyeMat);
+  mouth.rotation.z = Math.PI; mouth.position.set(0, -0.1, 0.44); face.add(mouth);
+  balloon.add(face); face.visible = false;
+
+  const itemColors = [0xffee33, 0x33ff88, 0x3366ff, 0xff33ee, 0xff8800];
+  const items = [];
+  const itemPositions = [[-3,0.5,-3],[3,0.5,3],[0,0.5,-4],[-4,0.5,2],[4,0.5,-1]];
+  itemPositions.forEach((p,i)=>{
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4),
+      new THREE.MeshStandardMaterial({color:itemColors[i], emissive:itemColors[i], emissiveIntensity:1}));
+    m.castShadow = true; g.add(m);
+    g.position.set(p[0], p[1], p[2]);
+    g.userData.collected = false;
+    scene.add(g); items.push(g);
+  });
+
+  const player = new THREE.Object3D();
+  player.position.set(0, 1.6, 4); scene.add(player);
+  const yaw = {v:0}, pitch = {v:0};
+
+  let joyVec = {x:0, y:0};
+  let joyActive = false, joyId = -1;
+  const joyBase = document.getElementById('joyBase');
+  const joyKnob = document.getElementById('joyKnob');
+  let joyCenter = {x:0, y:0};
+
+  function joyStart(touch){
+    const r = joyBase.getBoundingClientRect();
+    joyCenter.x = r.left + r.width/2;
+    joyCenter.y = r.top + r.height/2;
+    joyActive = true; joyId = touch.identifier;
+  }
+  function joyMove(touch){
+    const dx = touch.clientX - joyCenter.x;
+    const dy = touch.clientY - joyCenter.y;
+    const max = 55;
+    const len = Math.hypot(dx,dy);
+    const k = len > max ? max/len : 1;
+    const kx = dx*k, ky = dy*k;
+    joyKnob.style.transform = `translate(${kx}px,${ky}px)`;
+    joyVec.x = kx/max; joyVec.y = ky/max;
+  }
+  function joyEnd(){
+    joyActive = false; joyId = -1; joyVec = {x:0,y:0};
+    joyKnob.style.transform = 'translate(0,0)';
+  }
+
+  let lookId = -1, lastLook = {x:0,y:0};
+  const canvas = renderer.domElement;
+
+  canvas.addEventListener('touchstart', e=>{
+    for(const t of e.changedTouches){
+      if(t.clientX < innerWidth/2 && joyId === -1){ joyStart(t); }
+      else if(t.clientX >= innerWidth/2 && lookId === -1){ lookId = t.identifier; lastLook={x:t.clientX,y:t.clientY}; }
+    }
+  }, {passive:false});
+  canvas.addEventListener('touchmove', e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier === joyId) joyMove(t);
+      else if(t.identifier === lookId){
+        const dx = t.clientX - lastLook.x, dy = t.clientY - lastLook.y;
+        yaw.v -= dx * 0.006; pitch.v -= dy * 0.006;
+        pitch.v = Math.max(-1.2, Math.min(1.2, pitch.v));
+        lastLook = {x:t.clientX, y:t.clientY};
+      }
+    }
+    e.preventDefault();
+  }, {passive:false});
+  canvas.addEventListener('touchend', e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier === joyId) joyEnd();
+      if(t.identifier === lookId) lookId = -1;
+    }
+  });
+
+  document.getElementById('btnTake').addEventListener('touchstart', e=>{ e.stopPropagation(); tryInteract(); }, {passive:false});
+
+  const keys = {};
+  addEventListener('keydown', e=>{ keys[e.code]=true; if(e.code==='KeyE') tryInteract(); });
+  addEventListener('keyup', e=>keys[e.code]=false);
+
+  document.getElementById('start').addEventListener('click', ()=>{
+    document.getElementById('start').style.display='none';
+  });
+
+  let scared = false;
+  const flashEl = document.getElementById('flash');
+  const msgEl = document.getElementById('msg');
+  function showMsg(t,d=2000){ msgEl.textContent=t; msgEl.style.opacity=1; setTimeout(()=>msgEl.style.opacity=0,d); }
+  function scare(){
+    if(scared) return; scared=true;
+    flashEl.style.opacity=0.8; setTimeout(()=>flashEl.style.opacity=0,100);
+    balloon.lookAt(player.position); face.visible=true; balloon.scale.set(1.4,1.4,1.4);
+    showMsg("ОН УЛЫБАЕТСЯ ТЕБЕ...");
+    try{
+      const ac = new (window.AudioContext||window.webkitAudioContext)();
+      const osc = ac.createOscillator(), gain = ac.createGain();
+      osc.type='sawtooth'; osc.frequency.setValueAtTime(220, ac.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, ac.currentTime+0.3);
+      gain.gain.setValueAtTime(0.3, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ac.currentTime+0.8);
+      osc.connect(gain); gain.connect(ac.destination); osc.start(); osc.stop(ac.currentTime+0.8);
+    }catch(e){}
+    setTimeout(()=>{ face.visible=false; balloon.scale.set(1,1,1); balloon.position.set(3,2.5,-3); scared=false; }, 2500);
+  }
+
+  let found = 0;
+  const ui = document.getElementById('ui');
+  function tryInteract(){
+    const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+    const origin = camera.getWorldPosition(new THREE.Vector3());
+    for(const item of items){
+      if(item.userData.collected) continue;
+      const toItem = item.position.clone().sub(origin);
+      const dist = toItem.length();
+      if(dist < 3.5 && dir.angleTo(toItem.normalize()) < 0.5){
+        item.userData.collected = true; item.visible = false; found++;
+        ui.textContent = `Найдено: ${found} / 5`;
+        if(Math.random() < 0.7 || found === 5) scare();
+        if(found === 5) setTimeout(()=>showMsg("ТЫ НАШЁЛ ВСЁ. НО ПРАЗДНИК НЕ ЗАКОНЧИЛСЯ.",4000),1500);
+        return;
+      }
+    }
+  }
+
+  const speed = 4; let prevTime = performance.now();
+  function animate(){
+    requestAnimationFrame(animate);
+    const now = performance.now(), dt = (now - prevTime)/1000; prevTime = now;
+    const t = now/1000;
+    lamp.intensity = 3 * (0.7 + 0.3*Math.sin(t*13) + 0.15*Math.sin(t*37));
+    balloon.lookAt(player.position);
+
+    let mx = 0, mz = 0;
+    if(Math.abs(joyVec.x) > 0.1 || Math.abs(joyVec.y) > 0.1){
+      mx = joyVec.x; mz = joyVec.y;
+    } else {
+      if(keys['KeyW']) mz -= 1; if(keys['KeyS']) mz += 1;
+      if(keys['KeyA']) mx -= 1; if(keys['KeyD']) mx += 1;
+    }
+    const len = Math.hypot(mx,mz);
+    if(len > 0.1){
+      mx /= len; mz /= len;
+      const dir = new THREE.Vector3(mx, 0, mz);
+      dir.applyAxisAngle(new THREE.Vector3(0,1,0), yaw.v);
+      player.position.x += dir.x * speed * dt;
+      player.position.z += dir.z * speed * dt;
+      player.position.x = Math.max(-5.5, Math.min(5.5, player.position.x));
+      player.position.z = Math.max(-5.5, Math.min(5.5, player.position.z));
+    }
+
+    camera.position.copy(player.position);
+    camera.rotation.order='YXZ'; camera.rotation.y=yaw.v; camera.rotation.x=pitch.v;
+    renderer.render(scene, camera);
+  }
+  animate();
+  addEventListener('resize', ()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+} catch(e){ showErr("FATAL: " + e.message + "\n" + e.stack); }
+}
+</script>
+</body>
+</html>
